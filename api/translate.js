@@ -6,6 +6,13 @@ export default async function handler(req, res) {
   const { text, targetLang } = req.body;
   const apiKey = process.env.GEMINI_API_KEY;
 
+  if (!apiKey) {
+    return res.status(200).json({
+      translation: text,
+      answer: "ERROR: Vercel par GEMINI_API_KEY missing hai!"
+    });
+  }
+
   try {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -19,9 +26,9 @@ export default async function handler(req, res) {
 The user said: "${text}"
 Target language: ${targetLang}
 
-Do two things and return strictly valid JSON (no markdown, no backticks):
-1. "translation": Translate the user's exact words naturally into ${targetLang}.
-2. "answer": Give a helpful, friendly, conversational answer to what the user said/asked, strictly in ${targetLang} (2 to 3 short sentences, plain text without symbols like * or #).
+Return strictly valid JSON with two keys (no markdown, no backticks):
+1. "translation": Translate the user's words naturally into ${targetLang}.
+2. "answer": Give a helpful, friendly, conversational answer to what the user said/asked, strictly in ${targetLang} (2 to 3 short sentences, plain text without * or #).
 
 Format:
 {"translation": "...", "answer": "..."}`
@@ -32,6 +39,15 @@ Format:
     );
 
     const data = await response.json();
+
+    if (!response.ok || data.error) {
+      const errMsg = data.error?.message || `HTTP ${response.status}`;
+      return res.status(200).json({
+        translation: text,
+        answer: `API Error: ${errMsg}`
+      });
+    }
+
     let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
     rawText = rawText.replace(/```json|```/g, "").trim();
 
@@ -39,7 +55,7 @@ Format:
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      parsed = { translation: text, answer: rawText || "Sorry, I could not reply." };
+      parsed = { translation: text, answer: rawText };
     }
 
     res.status(200).json({
@@ -47,10 +63,9 @@ Format:
       answer: parsed.answer || ""
     });
   } catch (error) {
-    res.status(500).json({
-      error: 'Failed',
+    res.status(200).json({
       translation: text,
-      answer: "Error connecting to AI."
+      answer: `Server Error: ${error.message}`
     });
   }
 }
