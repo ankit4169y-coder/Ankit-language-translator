@@ -15,7 +15,16 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           contents: [{
             parts: [{
-              text: `Translate the following message naturally into ${targetLang} (understand Hinglish, slang, and conversational tone accurately). Return ONLY the translated text without quotes or explanations:\n\n"${text}"`
+              text: `You are a bilingual translator and helpful AI voice assistant.
+The user said: "${text}"
+Target language: ${targetLang}
+
+Do two things and return strictly valid JSON (no markdown, no backticks):
+1. "translation": Translate the user's exact words naturally into ${targetLang}.
+2. "answer": Give a helpful, friendly, conversational answer to what the user said/asked, strictly in ${targetLang} (2 to 3 short sentences, plain text without symbols like * or #).
+
+Format:
+{"translation": "...", "answer": "..."}`
             }]
           }]
         })
@@ -23,9 +32,25 @@ export default async function handler(req, res) {
     );
 
     const data = await response.json();
-    const translatedText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || text;
-    res.status(200).json({ translatedText });
+    let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    rawText = rawText.replace(/```json|```/g, "").trim();
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = { translation: text, answer: rawText || "Sorry, I could not reply." };
+    }
+
+    res.status(200).json({
+      translation: parsed.translation || text,
+      answer: parsed.answer || ""
+    });
   } catch (error) {
-    res.status(500).json({ error: 'Translation failed', translatedText: text });
+    res.status(500).json({
+      error: 'Failed',
+      translation: text,
+      answer: "Error connecting to AI."
+    });
   }
 }
