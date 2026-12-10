@@ -62,7 +62,6 @@ copyBtn.addEventListener("click", () => {
   setTimeout(() => (copyBtn.textContent = "📋 Copy Code"), 2000);
 });
 
-// Ek ke baad ek: pehle translation bolega, phir AI ka answer bolega
 function speakBoth(translationText, answerText, lang) {
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
@@ -87,10 +86,10 @@ async function processMessage() {
   const userText = msgInput.value.trim();
   if (!userText) return;
   msgInput.value = "";
+  msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
 
   const chosenLang = liveTargetSelect.value;
 
-  // 1. User bubble (Original + Translation)
   const userDiv = document.createElement("div");
   userDiv.className = "msg mine";
   userDiv.innerHTML = `
@@ -100,7 +99,6 @@ async function processMessage() {
   `;
   messagesBox.appendChild(userDiv);
 
-  // 2. AI Reply bubble
   const aiDiv = document.createElement("div");
   aiDiv.className = "msg other";
   aiDiv.innerHTML = `
@@ -130,7 +128,7 @@ async function processMessage() {
     speakBoth(translated, answer, chosenLang);
   } catch (err) {
     transBox.textContent = "Translation error!";
-    replyBox.textContent = "Vercel par GEMINI_API_KEY check karein.";
+    replyBox.textContent = "Network ya server error!";
   }
 
   messagesBox.scrollTop = messagesBox.scrollHeight;
@@ -148,31 +146,93 @@ msgInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") processMessage();
 });
 
-// Voice Recognition (Mic)
+// Safari + Chrome Compatible Voice Recognition
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (SpeechRecognition) {
-  const recognition = new SpeechRecognition();
-  recognition.continuous = false;
-  recognition.interimResults = false;
+let recognition = null;
+let isListening = false;
+let capturedSpeech = "";
 
+function stopAndSendSpeech() {
+  if (recognition) {
+    try { recognition.stop(); } catch (e) {}
+  }
+  isListening = false;
+  micBtn.classList.remove("listening");
+  msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
+  if (msgInput.value.trim()) {
+    processMessage();
+  }
+}
+
+if (SpeechRecognition) {
   micBtn.addEventListener("click", () => {
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+
+    // Agar pehle se sun raha hai, toh mic dabane par stop karke bhej dega
+    if (isListening) {
+      stopAndSendSpeech();
+      return;
+    }
+
+    capturedSpeech = "";
+    recognition = new SpeechRecognition();
     recognition.lang = langSpeechCodes[myLangSelect.value] || "hi-IN";
-    recognition.start();
-    micBtn.classList.add("listening");
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      isListening = true;
+      micBtn.classList.add("listening");
+      msgInput.value = "";
+      msgInput.placeholder = "🎙️ Sun raha hoon... Boliye!";
+    };
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      let finalChunk = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const piece = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalChunk += piece;
+        } else {
+          interim += piece;
+        }
+      }
+      if (finalChunk) capturedSpeech += finalChunk;
+      msgInput.value = (capturedSpeech + interim).trim();
+    };
+
+    recognition.onerror = (event) => {
+      isListening = false;
+      micBtn.classList.remove("listening");
+      msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        alert("Mic blocked hai! Mac System Settings > Keyboard > Dictation ON karein ya Chrome browser use karein.");
+      } else if (event.error === "no-speech") {
+        msgInput.placeholder = "Awaaz sunai nahi di, phir se mic dabayein...";
+      }
+    };
+
+    recognition.onend = () => {
+      isListening = false;
+      micBtn.classList.remove("listening");
+      msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
+      if (msgInput.value.trim()) {
+        processMessage();
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch (e) {
+      alert("Mic start nahi ho paya: " + e.message);
+    }
   });
-
-  recognition.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    msgInput.value = transcript;
-    micBtn.classList.remove("listening");
-    processMessage();
-  };
-
-  recognition.onerror = () => micBtn.classList.remove("listening");
-  recognition.onend = () => micBtn.classList.remove("listening");
 } else {
-  micBtn.style.display = "none";
+  micBtn.addEventListener("click", () => {
+    alert("Is browser me voice typing supported nahi hai. Google Chrome use karein!");
+  });
 }
