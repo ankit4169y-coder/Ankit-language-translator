@@ -1,190 +1,178 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref, push, onChildAdded } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+const setupScreen = document.getElementById("setup-screen");
+const chatScreen = document.getElementById("chat-screen");
+const usernameInput = document.getElementById("username");
+const myLangSelect = document.getElementById("my-lang");
+const targetLangSelect = document.getElementById("target-lang");
+const liveTargetSelect = document.getElementById("live-target-lang");
+const createBtn = document.getElementById("create-btn");
+const joinBtn = document.getElementById("join-btn");
+const roomInput = document.getElementById("room-input");
+const roomDisplay = document.getElementById("room-display");
+const copyBtn = document.getElementById("copy-btn");
+const messagesBox = document.getElementById("messages");
+const msgInput = document.getElementById("msg-input");
+const micBtn = document.getElementById("mic-btn");
+const sendBtn = document.getElementById("send-btn");
 
-// YAHAN APNA FIREBASE CONFIG PASTE KAREIN (Firebase Console se copy karke)
-const firebaseConfig = {
-  apiKey: "AIzaSyBiJbAgdFIb4BgilDWbaj2YCr5SIg7DFls",
-  authDomain: "ankit-language-translator.firebaseapp.com",
-  databaseURL: "https://ankit-language-translator-default-rtdb.firebaseio.com",
-  projectId: "ankit-language-translator",
-  storageBucket: "ankit-language-translator.firebasestorage.app",
-  messagingSenderId: "81841662039",
-  appId: "1:81841662039:web:c33f9c8528ea1db595db12",
-  measurementId: "G-4MVHHH0Q2Y"
-};
-
-const app = initializeApp(firebaseConfig);
-const db = getDatabase(app);
-
-let currentRoom = "";
-let myName = "";
+let currentUser = "Ankit";
 let myLang = "Hindi";
-const myUserId = "user_" + Math.random().toString(36).substring(2, 9);
+let targetLang = "English";
+let roomCode = "";
 
-const langVoiceMap = {
+const langSpeechCodes = {
   Hindi: "hi-IN",
   English: "en-US",
   Telugu: "te-IN",
-  Nepali: "ne-NP",
-  Bengali: "bn-IN",
+  Tamil: "ta-IN",
+  Bhojpuri: "hi-IN",
   Spanish: "es-ES",
-  French: "fr-FR",
-  Arabic: "ar-SA",
-  Japanese: "ja-JP",
-  Korean: "ko-KR",
-  German: "de-DE",
-  Russian: "ru-RU",
-  Portuguese: "pt-BR"
+  French: "fr-FR"
 };
 
-// Create Room
-window.createRoom = () => {
+function startSession(code) {
+  currentUser = usernameInput.value.trim() || "Ankit";
+  myLang = myLangSelect.value;
+  targetLang = targetLangSelect.value;
+  liveTargetSelect.value = targetLang;
+  roomCode = code;
+
+  roomDisplay.textContent = `● Translator + AI (${roomCode})`;
+  setupScreen.classList.add("hidden");
+  chatScreen.classList.remove("hidden");
+}
+
+createBtn.addEventListener("click", () => {
   const randomNum = Math.floor(100 + Math.random() * 900);
-  const code = `ANKIT-${randomNum}`;
-  enterRoom(code);
-};
+  startSession(`ANKIT-${randomNum}`);
+});
 
-// Join Room
-window.joinRoom = () => {
-  const code = document.getElementById("roomCodeInput").value.trim().toUpperCase();
+joinBtn.addEventListener("click", () => {
+  const code = roomInput.value.trim().toUpperCase();
   if (!code) return alert("Please enter a Room Code!");
-  enterRoom(code);
-};
+  startSession(code);
+});
 
-function enterRoom(code) {
-  currentRoom = code;
-  myName = document.getElementById("userName").value.trim() || "Guest";
-  myLang = document.getElementById("userLang").value;
+liveTargetSelect.addEventListener("change", () => {
+  targetLang = liveTargetSelect.value;
+});
 
-  document.getElementById("lobby").classList.add("hidden");
-  document.getElementById("chatScreen").classList.remove("hidden");
-  document.getElementById("displayRoomCode").innerText = currentRoom;
+copyBtn.addEventListener("click", () => {
+  navigator.clipboard.writeText(roomCode);
+  copyBtn.textContent = "✅ Copied!";
+  setTimeout(() => (copyBtn.textContent = "📋 Copy Code"), 2000);
+});
 
-  listenForMessages();
-}
-
-// Send Message to Firebase
-window.sendMessage = async () => {
-  const input = document.getElementById("msgInput");
-  const text = input.value.trim();
-  if (!text) return;
-
-  input.value = "";
-  const messagesRef = ref(db, `rooms/${currentRoom}/messages`);
-  await push(messagesRef, {
-    senderId: myUserId,
-    senderName: myName,
-    senderLang: myLang,
-    originalText: text,
-    timestamp: Date.now()
-  });
-};
-
-// Receive & Auto-Translate Messages
-function listenForMessages() {
-  const messagesRef = ref(db, `rooms/${currentRoom}/messages`);
-
-  onChildAdded(messagesRef, async (snapshot) => {
-    const msg = snapshot.val();
-    const isMe = msg.senderId === myUserId;
-
-    let displayText = msg.originalText;
-
-    if (!isMe && msg.senderLang !== myLang) {
-      try {
-        const res = await fetch("/api/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: msg.originalText, targetLang: myLang })
-        });
-        const data = await res.json();
-        displayText = data.translatedText;
-      } catch (e) {
-        console.error("Translation error:", e);
-      }
-      speakText(displayText, myLang);
-    }
-
-    renderMessage(msg, displayText, isMe);
-  });
-}
-
-function renderMessage(msg, displayText, isMe) {
-  const box = document.getElementById("messagesBox");
-  const div = document.createElement("div");
-  div.className = `flex flex-col ${isMe ? "items-end" : "items-start"}`;
-
-  div.innerHTML = `
-    <span class="text-[11px] text-slate-400 mb-1">${msg.senderName} (${msg.senderLang})</span>
-    <div class="max-w-[80%] px-4 py-2.5 rounded-2xl text-sm ${
-      isMe ? "bg-indigo-600 text-white rounded-br-none" : "bg-slate-800 text-slate-100 rounded-bl-none"
-    }">
-      <p>${displayText}</p>
-      ${!isMe && displayText !== msg.originalText ? `<p class="text-[11px] text-slate-400 mt-1 border-t border-slate-700 pt-1">Original: ${msg.originalText}</p>` : ""}
-    </div>
-  `;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-}
-
-// Text-to-Speech (Bol kar sunana)
-function speakText(text, lang) {
+// Ek ke baad ek: pehle translation bolega, phir AI ka answer bolega
+function speakBoth(translationText, answerText, lang) {
   if (!("speechSynthesis" in window)) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = langVoiceMap[lang] || "en-US";
-  window.speechSynthesis.speak(utterance);
+  window.speechSynthesis.cancel();
+
+  const speechLang = langSpeechCodes[lang] || "en-US";
+
+  const u1 = new SpeechSynthesisUtterance(translationText);
+  u1.lang = speechLang;
+  u1.rate = 1.0;
+
+  const u2 = new SpeechSynthesisUtterance(answerText);
+  u2.lang = speechLang;
+  u2.rate = 1.0;
+
+  window.speechSynthesis.speak(u1);
+  if (answerText) {
+    window.speechSynthesis.speak(u2);
+  }
 }
 
-// Voice Mic (Speech-to-Text with 3s Silence Buffer)
-let recognition;
-let isListening = false;
-let silenceTimer;
+async function processMessage() {
+  const userText = msgInput.value.trim();
+  if (!userText) return;
+  msgInput.value = "";
 
-window.toggleMic = () => {
-  if (isListening) return stopMic();
+  const chosenLang = liveTargetSelect.value;
 
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) return alert("Aapka browser Voice Mic support nahi karta. Google Chrome use karein.");
+  // 1. User bubble (Original + Translation)
+  const userDiv = document.createElement("div");
+  userDiv.className = "msg mine";
+  userDiv.innerHTML = `
+    <div class="msg-meta">${currentUser} (${myLang} → ${chosenLang})</div>
+    <div>${userText}</div>
+    <div class="msg-trans">Translating...</div>
+  `;
+  messagesBox.appendChild(userDiv);
 
-  recognition = new SpeechRecognition();
-  recognition.lang = langVoiceMap[myLang] || "hi-IN";
-  recognition.continuous = true;
-  recognition.interimResults = true;
+  // 2. AI Reply bubble
+  const aiDiv = document.createElement("div");
+  aiDiv.className = "msg other";
+  aiDiv.innerHTML = `
+    <div class="msg-meta">🤖 AI Answer (${chosenLang})</div>
+    <div class="ai-reply">Soch raha hoon...</div>
+  `;
+  messagesBox.appendChild(aiDiv);
+  messagesBox.scrollTop = messagesBox.scrollHeight;
 
-  recognition.onstart = () => {
-    isListening = true;
-    document.getElementById("voiceBanner").classList.remove("hidden");
-    document.getElementById("micBtn").classList.add("animate-pulse");
-  };
+  const transBox = userDiv.querySelector(".msg-trans");
+  const replyBox = aiDiv.querySelector(".ai-reply");
+
+  try {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: userText, targetLang: chosenLang })
+    });
+
+    const data = await res.json();
+    const translated = data.translation || userText;
+    const answer = data.answer || "";
+
+    transBox.innerHTML = `🌐 ${translated}`;
+    replyBox.innerHTML = `${answer} <button class="copy-btn" style="margin-left:8px; padding:3px 8px;" onclick="window.replayVoice(this)" data-trans="${encodeURIComponent(translated)}" data-ans="${encodeURIComponent(answer)}" data-lang="${chosenLang}">🔊 Suno</button>`;
+
+    speakBoth(translated, answer, chosenLang);
+  } catch (err) {
+    transBox.textContent = "Translation error!";
+    replyBox.textContent = "Vercel par GEMINI_API_KEY check karein.";
+  }
+
+  messagesBox.scrollTop = messagesBox.scrollHeight;
+}
+
+window.replayVoice = function (btn) {
+  const t = decodeURIComponent(btn.getAttribute("data-trans"));
+  const a = decodeURIComponent(btn.getAttribute("data-ans"));
+  const l = btn.getAttribute("data-lang");
+  speakBoth(t, a, l);
+};
+
+sendBtn.addEventListener("click", processMessage);
+msgInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") processMessage();
+});
+
+// Voice Recognition (Mic)
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognition) {
+  const recognition = new SpeechRecognition();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+
+  micBtn.addEventListener("click", () => {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    recognition.lang = langSpeechCodes[myLangSelect.value] || "hi-IN";
+    recognition.start();
+    micBtn.classList.add("listening");
+  });
 
   recognition.onresult = (event) => {
-    clearTimeout(silenceTimer);
-    let transcript = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      transcript += event.results[i][0].transcript;
-    }
-    document.getElementById("msgInput").value = transcript;
-    document.getElementById("liveTranscript").innerText = "🎙️ " + transcript;
-
-    silenceTimer = setTimeout(() => {
-      stopMic();
-      sendMessage();
-    }, 3000);
+    const transcript = event.results[0][0].transcript;
+    msgInput.value = transcript;
+    micBtn.classList.remove("listening");
+    processMessage();
   };
 
-  recognition.onerror = () => stopMic();
-  recognition.start();
-};
-
-window.stopMic = () => {
-  isListening = false;
-  clearTimeout(silenceTimer);
-  if (recognition) recognition.stop();
-  document.getElementById("voiceBanner").classList.add("hidden");
-  document.getElementById("micBtn").classList.remove("animate-pulse");
-};
-
-window.copyRoomCode = () => {
-  navigator.clipboard.writeText(currentRoom);
-  alert(`Room Code ${currentRoom} copy ho gaya! Apne dost ko bhejein.`);
-};
+  recognition.onerror = () => micBtn.classList.remove("listening");
+  recognition.onend = () => micBtn.classList.remove("listening");
+} else {
+  micBtn.style.display = "none";
+}
