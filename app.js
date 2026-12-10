@@ -146,21 +146,22 @@ msgInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") processMessage();
 });
 
-// Safari + Chrome Compatible Voice Recognition
+// Clean Session Voice Recognition (Purana sentence kabhi merge nahi hoga)
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
 let isListening = false;
-let capturedSpeech = "";
+let sessionId = 0;
 
-function stopAndSendSpeech() {
-  if (recognition) {
-    try { recognition.stop(); } catch (e) {}
-  }
+function destroyRecognition() {
   isListening = false;
   micBtn.classList.remove("listening");
   msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
-  if (msgInput.value.trim()) {
-    processMessage();
+  if (recognition) {
+    recognition.onresult = null;
+    recognition.onend = null;
+    recognition.onerror = null;
+    try { recognition.abort(); } catch (e) {}
+    recognition = null;
   }
 }
 
@@ -170,65 +171,82 @@ if (SpeechRecognition) {
       window.speechSynthesis.cancel();
     }
 
-    // Agar pehle se sun raha hai, toh mic dabane par stop karke bhej dega
+    // Agar mic pehle se chal raha hai toh stop karke bhejo
     if (isListening) {
-      stopAndSendSpeech();
+      const currentText = msgInput.value.trim();
+      destroyRecognition();
+      if (currentText) {
+        msgInput.value = currentText;
+        processMessage();
+      }
       return;
     }
 
-    capturedSpeech = "";
-    recognition = new SpeechRecognition();
-    recognition.lang = langSpeechCodes[myLangSelect.value] || "hi-IN";
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+    // Purana koi bhi session puri tarah clean karo
+    destroyRecognition();
+    msgInput.value = "";
+    sessionId += 1;
+    const activeSession = sessionId;
 
-    recognition.onstart = () => {
+    const rec = new SpeechRecognition();
+    recognition = rec;
+    rec.lang = langSpeechCodes[myLangSelect.value] || "hi-IN";
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onstart = () => {
+      if (activeSession !== sessionId) return;
       isListening = true;
       micBtn.classList.add("listening");
       msgInput.value = "";
       msgInput.placeholder = "🎙️ Sun raha hoon... Boliye!";
     };
 
-    recognition.onresult = (event) => {
-      let interim = "";
-      let finalChunk = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const piece = event.results[i][0].transcript;
+    rec.onresult = (event) => {
+      if (activeSession !== sessionId) return;
+
+      let transcript = "";
+      let isDone = false;
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
         if (event.results[i].isFinal) {
-          finalChunk += piece;
-        } else {
-          interim += piece;
+          isDone = true;
         }
       }
-      if (finalChunk) capturedSpeech += finalChunk;
-      msgInput.value = (capturedSpeech + interim).trim();
-    };
 
-    recognition.onerror = (event) => {
-      isListening = false;
-      micBtn.classList.remove("listening");
-      msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        alert("Mic blocked hai! Mac System Settings > Keyboard > Dictation ON karein ya Chrome browser use karein.");
-      } else if (event.error === "no-speech") {
-        msgInput.placeholder = "Awaaz sunai nahi di, phir se mic dabayein...";
+      msgInput.value = transcript.trim();
+
+      if (isDone && msgInput.value) {
+        const finalSentence = msgInput.value;
+        destroyRecognition();
+        msgInput.value = finalSentence;
+        processMessage();
       }
     };
 
-    recognition.onend = () => {
-      isListening = false;
-      micBtn.classList.remove("listening");
-      msgInput.placeholder = "Apni bhasha me likhein ya mic dabayein...";
-      if (msgInput.value.trim()) {
+    rec.onerror = (event) => {
+      if (activeSession !== sessionId) return;
+      destroyRecognition();
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        alert("Mic blocked hai! Safari Settings > Websites > Microphone me Allow karein.");
+      }
+    };
+
+    rec.onend = () => {
+      if (activeSession !== sessionId) return;
+      const leftoverText = msgInput.value.trim();
+      destroyRecognition();
+      if (leftoverText) {
+        msgInput.value = leftoverText;
         processMessage();
       }
     };
 
     try {
-      recognition.start();
+      rec.start();
     } catch (e) {
-      alert("Mic start nahi ho paya: " + e.message);
+      destroyRecognition();
     }
   });
 } else {
